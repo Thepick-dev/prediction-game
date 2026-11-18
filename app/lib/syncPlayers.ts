@@ -69,6 +69,13 @@ export async function syncPlayers(supabase: SupabaseClient): Promise<SyncPlayers
   )
 
   if (!response.ok) {
+    // Logged, not just returned — a failure here used to leave no trace at
+    // all once Vercel's own short log retention rolled past it, making a
+    // one-off "the sync is broken" report impossible to diagnose after the
+    // fact. The success path below already logs; this is its counterpart.
+    await supabase.from('api_sync_log').insert({
+      sync_type: 'fpl', status: 'failed', error_message: `Failed to fetch FPL data (HTTP ${response.status})`
+    }).then(() => {}, () => {})
     return { success: false, error: 'Failed to fetch FPL data' }
   }
 
@@ -157,6 +164,9 @@ export async function syncPlayers(supabase: SupabaseClient): Promise<SyncPlayers
     .upsert(players, { onConflict: 'id' })
 
   if (playersError) {
+    await supabase.from('api_sync_log').insert({
+      sync_type: 'fpl', status: 'failed', error_message: playersError.message
+    }).then(() => {}, () => {})
     return { success: false, error: playersError.message }
   }
 

@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { createClient } from '../../lib/supabase'
 
-type Player = { id: number; name: string; position: string | null; team_id: number }
+type Player = { id: number; name: string; position: string | null; team_id: number; active: boolean | null }
 type Team = { id: number; name: string; short_name: string | null }
 type Reaction = { player_id: number; type: 'emoji' | 'text'; content: string }
 type Exclusion = { player_id: number; reason: string }
@@ -16,16 +16,43 @@ export default function PlayersPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [onlyWithReaction, setOnlyWithReaction] = useState(false)
+  const [onlyInactive, setOnlyInactive] = useState(false)
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null)
   const [excludingPlayer, setExcludingPlayer] = useState<Player | null>(null)
+  const [togglingId, setTogglingId] = useState<number | null>(null)
 
   const supabase = createClient()
+
+  async function toggleActive(player: Player) {
+    const nextActive = player.active === false
+    if (!confirm(
+      nextActive
+        ? `Mark ${player.name} as active again? They'll become pickable on the Picks page.`
+        : `Mark ${player.name} as inactive? They'll disappear from the Picks page roster immediately — use this for a permanent departure (transfer away, retirement) the FPL sync hasn't caught up with yet.`
+    )) return
+    setTogglingId(player.id)
+    try {
+      const res = await fetch('/api/admin/players/active', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_id: player.id, active: nextActive })
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        alert(`Couldn't update: ${data.error ?? 'unknown error'}`)
+        return
+      }
+      setPlayers(prev => prev.map(p => p.id === player.id ? { ...p, active: nextActive } : p))
+    } finally {
+      setTogglingId(null)
+    }
+  }
 
   useEffect(() => { loadData() }, [])
 
   async function loadData() {
     const [{ data: playersData }, { data: teamsData }, { data: reactionsData }, { data: exclusionsData }] = await Promise.all([
-      supabase.from('players').select('id, name, position, team_id').order('name', { ascending: true }),
+      supabase.from('players').select('id, name, position, team_id, active').order('name', { ascending: true }),
       supabase.from('teams').select('id, name, short_name'),
       supabase.from('player_reactions').select('player_id, type, content'),
       supabase.from('all_or_nothing_exclusions').select('player_id, reason'),
@@ -50,12 +77,13 @@ export default function PlayersPage() {
   const filteredPlayers = useMemo(() => {
     let list = players
     if (onlyWithReaction) list = list.filter(p => !!reactions[p.id])
+    if (onlyInactive) list = list.filter(p => p.active === false)
     if (search.trim()) {
       const q = search.trim().toLowerCase()
       list = list.filter(p => p.name.toLowerCase().includes(q))
     }
     return list
-  }, [players, reactions, search, onlyWithReaction])
+  }, [players, reactions, search, onlyWithReaction, onlyInactive])
 
   return (
     <div>
@@ -77,6 +105,10 @@ export default function PlayersPage() {
           <input type="checkbox" checked={onlyWithReaction} onChange={e => setOnlyWithReaction(e.target.checked)} />
           Only show players with a reaction set
         </label>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          <input type="checkbox" checked={onlyInactive} onChange={e => setOnlyInactive(e.target.checked)} />
+          Only show inactive players
+        </label>
       </div>
 
       <div className="bg-white border rounded-lg overflow-hidden">
@@ -89,6 +121,8 @@ export default function PlayersPage() {
                 <th className="py-2 px-3">Name</th>
                 <th className="py-2 px-3">Team</th>
                 <th className="py-2 px-3">Position</th>
+                <th className="py-2 px-3">Active</th>
+                <th className="py-2 px-3"></th>
                 <th className="py-2 px-3">Reaction</th>
                 <th className="py-2 px-3"></th>
                 <th className="py-2 px-3">All or Nothing</th>
@@ -99,11 +133,28 @@ export default function PlayersPage() {
               {filteredPlayers.slice(0, 200).map(player => {
                 const r = reactions[player.id]
                 const x = exclusions[player.id]
+                const isInactive = player.active === false
                 return (
-                  <tr key={player.id} className="border-b last:border-0 hover:bg-gray-50">
+                  <tr key={player.id} className={`border-b last:border-0 hover:bg-gray-50 ${isInactive ? 'opacity-50' : ''}`}>
                     <td className="py-1.5 px-3 font-medium">{player.name}</td>
                     <td className="py-1.5 px-3 text-gray-500">{teams[player.team_id]?.short_name ?? teams[player.team_id]?.name ?? '—'}</td>
                     <td className="py-1.5 px-3 text-gray-500">{player.position ?? '—'}</td>
+                    <td className="py-1.5 px-3">
+                      {isInactive ? (
+                        <span className="inline-block bg-gray-100 border border-gray-300 text-gray-500 rounded px-2 py-0.5 text-xs">Inactive</span>
+                      ) : (
+                        <span className="inline-block bg-green-50 border border-green-200 text-green-700 rounded px-2 py-0.5 text-xs">Active</span>
+                      )}
+                    </td>
+                    <td className="py-1.5 px-3 text-right">
+                      <button
+                        onClick={() => toggleActive(player)}
+                        disabled={togglingId === player.id}
+                        className="text-xs border rounded px-2 py-1 hover:bg-gray-100 disabled:opacity-50"
+                      >
+                        {togglingId === player.id ? '...' : isInactive ? 'Reactivate' : 'Mark inactive'}
+                      </button>
+                    </td>
                     <td className="py-1.5 px-3">
                       {r ? (
                         <span className="inline-block bg-yellow-50 border border-yellow-200 rounded px-2 py-0.5 text-xs">
@@ -142,7 +193,7 @@ export default function PlayersPage() {
                 )
               })}
               {filteredPlayers.length === 0 && (
-                <tr><td colSpan={7} className="py-8 text-center text-gray-400 text-sm">No players match.</td></tr>
+                <tr><td colSpan={9} className="py-8 text-center text-gray-400 text-sm">No players match.</td></tr>
               )}
             </tbody>
           </table>

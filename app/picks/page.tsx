@@ -643,11 +643,18 @@ export default function PicksPage() {
           .from('tier_assignments')
           .select('team_id, tier')
           .eq('competition_id', comp.id),
+        // .maybeSingle() after an explicit order+limit(1), not .single() —
+        // .single() errors out (and returns null data) if more than one row
+        // ever exists for a gameweek, which silently hid a real question
+        // from every player when an admin double-save left two rows behind.
+        // This degrades gracefully instead: always shows the most recent one.
         supabase
           .from('gameweek_questions')
           .select('*')
           .eq('gameweek_id', gw.id)
-          .single(),
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
         // Same table the admin Scoring page edits — this is what lets each
         // team's win/draw points shown below update the moment an admin
         // changes the rules, with no separate copy of the numbers to

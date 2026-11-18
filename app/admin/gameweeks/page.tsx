@@ -238,10 +238,22 @@ export default async function GameweeksPage({ searchParams }: { searchParams: Pr
     const option_c = question_type === 'freetext' ? null : (formData.get('option_c') as string || null)
     const option_d = question_type === 'freetext' ? null : (formData.get('option_d') as string || null)
 
-    const { error } = existing_id
+    // A double-click/double-submit on this form (no existing_id yet, since
+    // the hidden field only gets one after the page re-renders post-save)
+    // used to insert two rows for the same gameweek — harmless-looking in
+    // this list (just overwrites which one admin sees here) but broke the
+    // Picks page's .single() lookup outright, hiding the question from
+    // every player. Re-check for a row that already exists for this
+    // gameweek before falling back to a fresh insert, even with no
+    // existing_id in hand.
+    const targetId = existing_id || (
+      await supabase.from('gameweek_questions').select('id').eq('gameweek_id', gameweek_id).limit(1).maybeSingle()
+    ).data?.id
+
+    const { error } = targetId
       ? await supabase.from('gameweek_questions').update({
           question, question_type, option_a, option_b, option_c, option_d
-        }).eq('id', existing_id)
+        }).eq('id', targetId)
       : await supabase.from('gameweek_questions').insert({
           gameweek_id, question, question_type, option_a, option_b, option_c, option_d
         })
