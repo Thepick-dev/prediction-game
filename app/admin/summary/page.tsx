@@ -94,7 +94,10 @@ export default function AdminSummaryPage() {
         ? supabase.from('picks').select('id, user_id, team_id, player1_id, player2_id, is_banker, is_autopick, submitted_at, question_answer').eq('gameweek_id', gwId)
         : Promise.resolve({ data: [] as PickRow[] }),
       supabase.from('profiles').select('id, display_name'),
-      supabase.from('gameweek_questions').select('*').eq('gameweek_id', gwId).single()
+      // Same duplicate-tolerant fix as the Results/Picks pages — .single()
+      // hides the question entirely if more than one row exists for a
+      // gameweek, instead of erroring visibly.
+      supabase.from('gameweek_questions').select('*').eq('gameweek_id', gwId).order('created_at', { ascending: false }).limit(1).maybeSingle()
     ])
 
     const profileMap: Record<string, string> = {}

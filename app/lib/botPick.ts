@@ -656,7 +656,10 @@ export async function runBotPickForGameweek(supabase: SupabaseClient, gameweekId
       supabase.from('teams').select('name, short_name').eq('id', derived.team_id).single(),
       supabase.from('players').select('name, web_name').eq('id', derived.player1_id).single(),
       supabase.from('players').select('name, web_name').eq('id', derived.player2_id).single(),
-      supabase.from('gameweek_questions').select('question, question_type, option_a, option_b, option_c, option_d').eq('gameweek_id', gameweekId).maybeSingle(),
+      // order+limit(1) before maybeSingle() — same duplicate-row tolerance
+      // as Results/Picks/admin Summary, so a stray duplicate row for this
+      // gameweek can't also silently drop Futzy's own question reference.
+      supabase.from('gameweek_questions').select('question, question_type, option_a, option_b, option_c, option_d').eq('gameweek_id', gameweekId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     ])
 
     const questionInput = question

@@ -326,7 +326,13 @@ export default function ResultsPage() {
       supabase.from('picks').select('id, user_id, team_id, player1_id, player2_id, is_banker, is_autopick, submitted_at, question_answer').eq('gameweek_id', gwId),
       supabase.from('points').select('pick_id, total_points, team_points, player1_points, player2_points, breakdown').eq('gameweek_id', gwId),
       supabase.from('fixtures').select('id, home_team_id, away_team_id, kickoff_time, status, home_score, away_score').eq('gameweek_id', gwId).order('kickoff_time'),
-      supabase.from('gameweek_questions').select('*').eq('gameweek_id', gwId).single(),
+      // .maybeSingle() after an explicit order+limit(1), not .single() —
+      // .single() errors (and returns null) if more than one row ever
+      // exists for a gameweek, which is exactly what silently hid every
+      // question/answer panel here when an admin double-save left two
+      // rows behind for the same gameweek. Degrades gracefully instead:
+      // always shows the most recently saved one.
+      supabase.from('gameweek_questions').select('*').eq('gameweek_id', gwId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
       fetch(`/api/autopick/preview?gameweek_id=${gwId}`)
     ])
 
